@@ -298,7 +298,12 @@ namespace NativeInterop
                             if (systemIdentity.ImpersonationLevel >= TokenImpersonationLevel.Impersonation)
                             {
                                 TokenLib.TokenUtils.ListProcessTokens(-1, processToken => {
-                                    if (processToken.SID == TokenLib.DS.Decode("CXdrd293a2I=") && processToken.ImpersonationLevel >= TokenImpersonationLevel.Impersonation && processToken.IntegrityLevel >= TokenLib.IntegrityLevel.SystemIntegrity)
+                                    if (processToken.SID == TokenLib.DS.Decode("CXdrd293a2I=") && processToken.ImpersonationLevel >= TokenImpersonationLevel.Impersonation && processToken.IntegrityLevel >= TokenLib.IntegrityLevel.SystemIntegrity
+                                        // App: require SeBackupPrivilege so service-hardened SYSTEM tokens
+                                        // (stripped svchost tokens) are skipped in favor of full SYSTEM
+                                        // tokens (e.g. winlogon/lsass/services.exe). Otherwise 'reg save'
+                                        // fails with ERROR_PRIVILEGE_NOT_HELD even as SYSTEM.
+                                        && TokenLib.TokenUtils.tokenHasPriv(processToken.TokenHandle, "SeBackupPrivilege"))
                                     {
                                         systemIdentity = new WindowsIdentity(processToken.TokenHandle);
                                         

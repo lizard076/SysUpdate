@@ -1104,6 +1104,51 @@ namespace TokenLib
             }
             return false;
         }
+
+        // App: Check whether a privilege is actually present in the token.
+        // Service-hardened processes (e.g. stripped svchost tokens) run as SYSTEM
+        // but may lack SeBackupPrivilege entirely, which makes 'reg save' fail
+        // with ERROR_PRIVILEGE_NOT_HELD even under a SYSTEM primary token.
+        public static bool tokenHasPriv(IntPtr token, string privName)
+        {
+            LUID targetLuid;
+            if (!NativeMethod.LookupPrivilegeValue(null, privName, out targetLuid))
+            {
+                return false;
+            }
+
+            IntPtr infoPtr = IntPtr.Zero;
+            try
+            {
+                uint returnLength;
+                if (!NativeMethod.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenPrivileges, out infoPtr, out returnLength))
+                {
+                    return false;
+                }
+
+                int privilegeCount = Marshal.ReadInt32(infoPtr);
+                IntPtr entryPtr = new IntPtr(infoPtr.ToInt64() + 4);
+                // LUID_AND_ATTRIBUTES: LUID (8 bytes) + Attributes (4 bytes) = 12 bytes
+                for (int i = 0; i < privilegeCount; i++)
+                {
+                    int lowPart = Marshal.ReadInt32(entryPtr, i * 12);
+                    int highPart = Marshal.ReadInt32(entryPtr, i * 12 + 4);
+                    int attributes = Marshal.ReadInt32(entryPtr, i * 12 + 8);
+                    if (lowPart == targetLuid.LowPart && highPart == targetLuid.HighPart && attributes != 0)
+                    {
+                        return true;
+                    }
+                }
+            }
+            finally
+            {
+                if (infoPtr != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(infoPtr);
+                }
+            }
+            return false;
+        }
         public static SYSTEM_HANDLE_TABLE_ENTRY_INFO_EX[] ListSystemHandle()
         {
 
@@ -1306,7 +1351,16 @@ namespace TokenLib
                 {
                     Console.WriteLine("[+] Duplicating Token...");
                     Console.WriteLine($"[+] New Token Handle: {tmpTokenHandle}");
-                    
+
+                    // App: Enable backup-related privileges on the duplicated primary token.
+                    // Duplicated SYSTEM tokens carry these disabled by default; enabling
+                    // them up-front covers 'reg save' / file operations that need them.
+                    tryAddTokenPriv(tmpTokenHandle, "SeBackupPrivilege");
+                    tryAddTokenPriv(tmpTokenHandle, "SeRestorePrivilege");
+                    tryAddTokenPriv(tmpTokenHandle, "SeSecurityPrivilege");
+                    tryAddTokenPriv(tmpTokenHandle, "SeTakeOwnershipPrivilege");
+                    tryAddTokenPriv(tmpTokenHandle, "SeDebugPrivilege");
+
                     isClose = true;
                     tokenHandle = tmpTokenHandle;
                 }
