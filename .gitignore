@@ -1,0 +1,11 @@
+# Build output
+bin/
+obj/
+objL/
+
+# Visual Studio user files
+*.user
+.vs/
+
+# WorkBuddy workspace data
+.workbuddy/
